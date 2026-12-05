@@ -1,13 +1,15 @@
 # Dependencies
 node_modules/
 
-# Environment variables
-!.env.example
+# Environment variables (never commit secrets)
 .env
 
 # Production builds
 frontend/dist/
 frontend/build/
+
+# But keep example for reference
+!.env.example
 
 # Database
 *.sql
