@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { ZodError } from 'zod';
 import { pool } from './db.js';
 import { HttpError } from './lib/errors.js';
@@ -9,6 +11,9 @@ import authRoutes from './routes/auth.js';
 import serviciosRoutes from './routes/servicios.js';
 import syncRoutes from './routes/sync.js';
 import clientesRoutes from './routes/clientes.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 
@@ -29,7 +34,20 @@ app.use('/api/servicios', auth, serviciosRoutes); // protegido
 app.use('/api/sync', auth, syncRoutes);           // protegido
 app.use('/api/clientes', auth, clientesRoutes);   // protegido
 
-app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
+// Servir frontend build en producción (monolito)
+if (process.env.NODE_ENV === 'production') {
+  const frontendPath = path.join(__dirname, '../../frontend/dist');
+  app.use(express.static(frontendPath));
+  
+  // Catch-all: devuelve index.html para rutas del frontend (React Router)
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(frontendPath, 'index.html'));
+  });
+} else {
+  // En desarrollo: 404 para rutas no API
+  app.use((req, res) => res.status(404).json({ error: 'Ruta no encontrada' }));
+}
 
 // Manejador central de errores
 app.use((err, _req, res, _next) => {
