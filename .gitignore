@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+
+# Environment variables
+!.env.example
+.env
+
+# Production builds
+frontend/dist/
+frontend/build/
+
+# Database
+*.sql
+*.db
+
+# Logs
+*.log
+logs/
+
+# Runtime artifacts
+pids/
+*.seedr
+
+# Vite/PWA cache
+.frontest-cache/
+.workbox-*
