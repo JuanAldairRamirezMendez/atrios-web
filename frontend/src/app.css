@@ -1,0 +1,185 @@
+/* ============================================================
+   Ajustes sobre el diseño de Figma (index.css):
+   - Layout responsive para celular (el original es solo escritorio)
+   - Textos más grandes (el original usa 8-10 px, ilegible en campo)
+   - Estilos de los componentes nuevos (estado de conexión, avisos, pasos)
+   ============================================================ */
+
+body { min-width: 0; }
+
+.nota-carga, .nota-vacia { color: var(--muted); font-size: 14px; }
+.nota-vacia { margin: 8px 0 4px; text-align: center; }
+.capitalizar { text-transform: capitalize; }
+.vacio { padding: 28px 20px; text-align: center; color: var(--muted); font-size: 14px; }
+
+/* ---------- Barra superior ---------- */
+.topbar { gap: 12px; }
+.topbar__brand { display: none; }
+.topbar .logo { color: var(--navy); }
+.topbar .logo small { display: none; }
+.profile__copy strong { font-size: 13px; }
+.profile__copy small { font-size: 11px; }
+.profile-menu button { font-size: 14px; }
+
+/* ---------- Estado de conexión ---------- */
+.conexion-pill {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 13px;
+  border: 0; border-radius: 99px; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.conexion-pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.conexion-pill.ok { color: #158047; background: #e9f8ef; }
+.conexion-pill.offline { color: #b42318; background: #fee4e2; }
+.conexion-pill.pendiente { color: #b54708; background: #fff4dc; cursor: pointer; }
+.conexion-pill:disabled { opacity: 0.7; cursor: wait; }
+
+/* ---------- Avisos ---------- */
+.aviso { margin: 12px 0; padding: 10px 14px; border-radius: 10px; font-size: 13px; line-height: 1.45; }
+.aviso.ok { color: #166534; background: #dcfce7; }
+.aviso.warn { color: #92400e; background: #fef3c7; }
+.aviso.error { color: #991b1b; background: #fee2e2; }
+.toast--warn { border-color: #f5d9a6; }
+.toast--warn > span { background: var(--orange); }
+
+/* ---------- Legibilidad (tamaños del diseño original demasiado pequeños) ---------- */
+.page-heading p { font-size: 13px; }
+.page-heading .breadcrumb { font-size: 12px; }
+.button { min-height: 44px; font-size: 14px; }
+.badge { padding: 5px 10px; font-size: 11px; }
+.badge--finalizado { color: #158047; background: #e9f8ef; }
+.tabs button { min-height: 48px; font-size: 13px; }
+.tabs button span { font-size: 11px; }
+.assignment__time strong { font-size: 18px; }
+.assignment__time small { font-size: 11px; text-transform: capitalize; }
+.assignment__body > div > small { font-size: 11px; }
+.assignment h3 { font-size: 16px; }
+.assignment p { font-size: 13px; }
+.day-summary h3 { font-size: 15px; }
+.day-summary > div span { font-size: 11px; }
+.day-summary > div b { font-size: 22px; }
+.day-summary h4 { font-size: 11px; }
+.day-summary > p { font-size: 13px; }
+.day-summary > strong { font-size: 14px; }
+.day-summary > small { font-size: 12px; }
+.tech-service-banner small { font-size: 10px; }
+.tech-service-banner strong { font-size: 15px; }
+.tech-service-banner p { font-size: 12px; }
+.checklist .card__header h2 { font-size: 17px; }
+.checklist .card__header p { font-size: 12px; }
+.checklist .card__header > strong { font-size: 12px; }
+.checklist__actions { flex-wrap: wrap; }
+.service-notes h3 { font-size: 15px; }
+.service-notes textarea { height: 120px; resize: vertical; font-size: 16px; }
+.service-notes > div p { font-size: 12px; }
+.upload-zone h3 { font-size: 15px; }
+.upload-zone p { font-size: 13px; }
+.upload-zone small { font-size: 11px; }
+.uploaded-title h3 { font-size: 14px; }
+.uploaded-title p { font-size: 12px; }
+.uploaded-photo > span { font-size: 11px; }
+.finished > p { font-size: 14px; }
+.finished__summary small { font-size: 10px; }
+.finished__summary strong { font-size: 14px; }
+.finished__summary p { font-size: 12px; }
+.finished__meta strong { font-size: 13px; }
+.toast strong { font-size: 13px; }
+.toast p { font-size: 12px; }
+.login-card > p { font-size: 13px; }
+.field__input input { font-size: 15px; }
+.form-error { font-size: 12px; }
+.login-card__help { font-size: 12px !important; }
+.login__message p { font-size: 14px; }
+
+/* ---------- Acciones y enlaces del detalle ---------- */
+.tech-links { display: flex; flex-wrap: wrap; gap: 10px; margin: -6px 0 20px; }
+
+/* Pasos de estado (reemplazan al checklist del diseño) */
+.paso {
+  display: flex; align-items: center; gap: 12px; min-height: 66px; margin: 0 20px;
+  border-bottom: 1px solid #edf0f4;
+}
+.paso__marca {
+  width: 24px; height: 24px; flex: none; display: grid; place-items: center;
+  border: 1px solid #d5dce7; border-radius: 6px; color: transparent; background: #fff;
+}
+.paso strong { display: block; margin-bottom: 4px; font-size: 14px; color: #8a95a9; }
+.paso small { display: block; color: #909aac; font-size: 12px; }
+.paso--hecho .paso__marca { color: #fff; border-color: var(--green); background: var(--green); }
+.paso--hecho strong { color: #35425a; }
+.paso--actual .paso__marca { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(31, 95, 224, 0.15); }
+.paso--actual strong { color: var(--blue); }
+
+/* Notas guardadas */
+.notas { display: grid; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
+.notas li { padding: 8px 10px; border-left: 3px solid var(--blue); border-radius: 0 8px 8px 0; background: #f6f8fc; }
+.notas small { display: block; color: #7f8aa0; font-size: 11px; }
+.notas p { margin: 4px 0 0; color: #37435b; font-size: 13px; white-space: pre-wrap; }
+
+/* ---------- Evidencias ---------- */
+.upload-camera { display: flex; justify-content: center; margin-top: 12px; }
+.uploaded-photo { background-color: #e2e8f0; }
+.foto-error { font-style: normal; color: #fecaca; }
+.uploaded-photo button.reintentar {
+  top: 7px; right: auto; left: 7px; width: auto; height: auto; padding: 4px 9px;
+  border-radius: 6px; font-size: 11px; font-weight: 600;
+}
+.progreso { position: relative; height: 30px; margin: 16px 0 4px; overflow: hidden; border-radius: 99px; background: #e2e8f0; }
+.progreso div { height: 100%; background: #93b4f5; transition: width 0.2s; }
+.progreso span { position: absolute; inset: 0; display: grid; place-items: center; color: #0b1530; font-size: 12px; font-weight: 700; }
+
+/* ---------- Tablet / celular ---------- */
+@media (max-width: 900px) {
+  .sidebar { display: none; }
+  .topbar {
+    left: 0; height: calc(64px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 14px 0;
+  }
+  .topbar__brand { display: block; }
+  .profile__copy { display: none; }
+  .content { margin-left: 0; padding: calc(64px + env(safe-area-inset-top) + 18px) 16px calc(40px + env(safe-area-inset-bottom)); }
+
+  .page-heading { flex-direction: column; gap: 12px; min-height: 0; margin-bottom: 18px; }
+  .page-heading h1 { font-size: 21px; }
+
+  .standalone { width: 100%; min-width: 0; gap: 18px; overflow-x: auto; }
+  .tabs button { white-space: nowrap; }
+
+  .assignment-layout, .tech-progress-grid { grid-template-columns: 1fr; }
+  .day-summary { order: -1; }
+  .assignment { grid-template-columns: 64px 1fr; row-gap: 14px; padding: 14px; }
+  .assignment__body { padding: 0 0 0 14px; }
+  .assignment > .button { grid-column: 1 / -1; width: 100%; }
+
+  .tech-service-banner { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .tech-service-banner > div:last-child { text-align: left; }
+  .tech-links .button { flex: 1 1 140px; }
+  .checklist__actions { flex-direction: column; }
+  .checklist__actions .button { width: 100%; }
+
+  .upload-card { padding: 16px; }
+  .upload-zone { padding: 24px 16px; }
+  .uploaded-grid { grid-template-columns: repeat(2, 1fr); }
+  .upload-actions { flex-direction: column-reverse; }
+  .upload-actions .button { width: 100%; }
+
+  .finished { margin: 12px auto; }
+  .finished__meta { grid-template-columns: 1fr; gap: 14px; }
+  .finished__actions { flex-direction: column; }
+  .finished__actions .button { width: 100%; }
+
+  .toast { right: 16px; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); min-width: 0; }
+
+  /* Login: sin panel de marca, logo dentro de la tarjeta */
+  .login { grid-template-columns: 1fr; }
+  .login__brand { display: none; }
+  .login__form-side { min-height: 100vh; padding: 20px; background: #f4f6fa; }
+  .login-card { width: 100%; max-width: 420px; padding: 28px 22px; }
+  .login-card__mobile-logo { display: block; margin-bottom: 22px; }
+  .login-card__mobile-logo .logo { color: var(--navy); }
+  .field__input { height: 48px; }
+  .field__input input { font-size: 16px; } /* 16 px evita el zoom automático de iOS */
+}
+
+@media (max-width: 480px) {
+  .conexion-pill { font-size: 11px; padding: 0 10px; }
+  .topbar .logo strong { font-size: 17px; letter-spacing: 2.5px; }
+  .topbar .logo__mark svg { width: 23px; height: 23px; }
+}
