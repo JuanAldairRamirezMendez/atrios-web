@@ -35,8 +35,8 @@ const ids = [];
 for (const [nombre, tel] of clientes) {
   const ins = await pool.query(
     `INSERT INTO clientes (nombre, telefono)
-     SELECT $1, $2
-      WHERE NOT EXISTS (SELECT 1 FROM clientes WHERE nombre = $1)
+     SELECT $1::varchar(150), $2::varchar(30)
+      WHERE NOT EXISTS (SELECT 1 FROM clientes WHERE nombre = $1::varchar(150))
      RETURNING id`,
     [nombre, tel]
   );
@@ -63,13 +63,14 @@ for (const [cli, desc, dir, lat, lng, hora] of servicios) {
   await pool.query(
     `INSERT INTO servicios
        (cliente_id, tecnico_id, descripcion, direccion, latitud, longitud, fecha_programada, estado)
-     SELECT $1, $2, $3, $4, $5, $6,
+     SELECT $1::bigint, $2::bigint, $3::text, $4::varchar(255),
+            $5::numeric(9,6), $6::numeric(9,6),
             (((now() AT TIME ZONE 'America/Lima')::date)::timestamp + $7::time) AT TIME ZONE 'America/Lima',
             'Pending'
       WHERE NOT EXISTS (
         SELECT 1 FROM servicios s
-         WHERE s.cliente_id = $1
-           AND s.descripcion = $3
+         WHERE s.cliente_id = $1::bigint
+           AND s.descripcion = $3::text
            AND (s.fecha_programada AT TIME ZONE 'America/Lima')::date
                = (now() AT TIME ZONE 'America/Lima')::date
       )`,
