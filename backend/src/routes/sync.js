@@ -1,16 +1,18 @@
 import { Router } from 'express';
-import { withTx } from '../db.js';
 import { HttpError } from '../lib/errors.js';
 import { syncSchema } from '../lib/schemas.js';
-import { cambiarEstado, guardarRegistro, guardarEvidencia } from '../lib/acciones.js';
+import { cambiarEstado, guardarRegistro } from '../lib/ordenes.js';
 
 const router = Router();
 
 /**
  * POST /api/sync
  * Body: { acciones: [{ id, tipo, payload }, ...] }
- * Procesa en orden, cada acción en su propia transacción.
- * Responde qué acciones salieron bien para que el frontend borre solo esas de su cola.
+ * Procesa en orden y responde qué acciones salieron bien para que el
+ * frontend borre solo esas de su cola.
+ *
+ * Las evidencias NO pasan por aquí: se envían a
+ * POST /api/servicios/:id/evidencias para no cargar fotos en este cuerpo.
  */
 router.post('/', async (req, res, next) => {
   try {
@@ -20,16 +22,13 @@ router.post('/', async (req, res, next) => {
     for (const accion of acciones) {
       const { servicioId, ...datos } = accion.payload;
       try {
-        const detalle = await withTx(async (client) => {
-          switch (accion.tipo) {
-            case 'cambio_estado': return cambiarEstado(client, req.tecnicoId, servicioId, datos);
-            case 'registro':      return guardarRegistro(client, req.tecnicoId, servicioId, datos);
-            case 'evidencia':     return guardarEvidencia(client, req.tecnicoId, servicioId, datos);
-          }
-        });
+        const detalle =
+          accion.tipo === 'cambio_estado'
+            ? await cambiarEstado(req.tecnicoId, servicioId, datos)
+            : await guardarRegistro(req.tecnicoId, servicioId, datos);
         resultados.push({ id: accion.id, ok: true, detalle });
       } catch (err) {
-        // Errores 4xx (p. ej. servicio ajeno) no se arreglan reintentando
+        // Errores 4xx (p. ej. orden ajena o transición inválida) no se arreglan reintentando.
         const permanente = err instanceof HttpError && err.status < 500;
         resultados.push({
           id: accion.id,

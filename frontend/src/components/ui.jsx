@@ -1,5 +1,5 @@
 import Icon from './Icon';
-import { ESTADO_LABEL } from '../util';
+import { ESTADO_LABEL, claseEstado } from '../util';
 
 export function Logo({ large = false }) {
   return (
@@ -38,13 +38,13 @@ export function Button({ children, tone = 'primary', icon, disabled, onClick, ty
   );
 }
 
-/** Insignia de estado. `estado` usa los estados reales; `tono` + `label` sirven para otros casos. */
+/** Insignia de estado. `estado` usa los estados de WorkOrder; `tono` + `label` sirven para otros casos. */
 export function Badge({ estado, tono, label }) {
-  const clase = tono ?? (estado === 'en_proceso' ? 'en-proceso' : estado);
+  const clase = tono ?? claseEstado(estado);
   return (
     <span className={`badge badge--${clase}`}>
       <i />
-      {label ?? ESTADO_LABEL[estado]}
+      {label ?? ESTADO_LABEL[estado] ?? estado}
     </span>
   );
 }

@@ -43,12 +43,57 @@ export const fechaLarga = (iso) =>
 export const diaCorto = (iso) =>
   new Date(iso).toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' });
 
-/** Código visible del servicio, derivado del id (no existe como columna en la BD). */
-export const codigoServicio = (s) =>
-  `SER-${new Date(s.fecha_programada).getFullYear()}-${String(s.id).padStart(4, '0')}`;
+/** Texto relativo: "hace 5 min", "hace 2 h"... */
+export function hace(iso) {
+  if (!iso) return '';
+  const ms = Date.now() - new Date(iso).getTime();
+  if (Number.isNaN(ms)) return '';
+  const min = Math.max(0, Math.floor(ms / 60000));
+  if (min < 1) return 'hace instantes';
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `hace ${h} h`;
+  return `hace ${Math.floor(h / 24)} d`;
+}
 
-export const ESTADOS = ['pendiente', 'en_proceso', 'finalizado'];
-export const ESTADO_LABEL = { pendiente: 'Pendiente', en_proceso: 'En proceso', finalizado: 'Finalizado' };
+/* ----------------------- Estados de WorkOrder ----------------------- */
+
+export const ESTADOS = ['Pending', 'Scheduled', 'InProgress', 'Completed', 'Canceled'];
+
+export const ESTADO_LABEL = {
+  Pending: 'Pendiente',
+  Scheduled: 'Programada',
+  InProgress: 'En proceso',
+  Completed: 'Completada',
+  Canceled: 'Cancelada',
+};
+
+export const TRANSICIONES = {
+  Pending: ['Scheduled', 'InProgress', 'Canceled'],
+  Scheduled: ['InProgress', 'Canceled'],
+  InProgress: ['Completed', 'Canceled'],
+  Completed: [],
+  Canceled: [],
+};
+
+export const puedeTransicionar = (desde, hacia) => (TRANSICIONES[desde] ?? []).includes(hacia);
+
+/** Clase CSS del badge para cada estado. */
+export const claseEstado = (estado) =>
+  ({
+    Pending: 'pendiente',
+    Scheduled: 'pendiente',
+    InProgress: 'en-proceso',
+    Completed: 'guardado',
+    Canceled: 'cancelado',
+  })[estado] ?? 'pendiente';
+
+/** Código visible de la orden: número de EspoCRM o derivado del id local. */
+export const codigoServicio = (s) => {
+  if (s.number) return `WO-${s.number}`;
+  const anio = s.fecha_programada ? new Date(s.fecha_programada).getFullYear() : new Date().getFullYear();
+  return `SER-${anio}-${String(s.id).padStart(4, '0')}`;
+};
 
 export const iniciales = (nombre = '') =>
   nombre.split(' ').filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join('') || 'T';

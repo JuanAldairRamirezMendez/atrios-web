@@ -7,20 +7,21 @@ import Icon from '../components/Icon';
 import { Button } from '../components/ui';
 
 export default function Finalizado() {
-  const id = Number(useParams().id);
+  const { id } = useParams(); // string: ID de EspoCRM o numérico local
   const navigate = useNavigate();
   const tecnico = getTecnico();
 
   const servicio = useLiveQuery(async () => (await db.servicios.get(id)) ?? null, [id]);
   const sinEnviar =
     useLiveQuery(
-      () => db.cola.where('tipo').equals('cambio_estado').filter((it) => Number(it.payload.servicioId) === id).count(),
+      () => db.cola.where('tipo').equals('cambio_estado').filter((it) => String(it.payload.servicioId) === id).count(),
       [id]
     ) ?? 0;
 
   if (servicio === undefined) return null;
   if (servicio === null) return <Navigate to="/agenda" replace />;
-  if (servicio.estado !== 'finalizado') return <Navigate to={`/servicio/${id}`} replace />;
+  if (servicio.estado === 'Canceled') return <Navigate to="/agenda" replace />;
+  if (servicio.estado !== 'Completed') return <Navigate to={`/servicio/${id}`} replace />;
 
   return (
     <div className="finished">

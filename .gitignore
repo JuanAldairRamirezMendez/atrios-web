@@ -11,8 +11,9 @@ frontend/build/
 # But keep example for reference
 !.env.example
 
-# Database
+# Database (dumps locales)
 *.sql
+!backend/sql/*.sql
 *.db
 
 # Logs

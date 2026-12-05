@@ -11,14 +11,19 @@ import authRoutes from './routes/auth.js';
 import serviciosRoutes from './routes/servicios.js';
 import syncRoutes from './routes/sync.js';
 import clientesRoutes from './routes/clientes.js';
+import adjuntosRoutes from './routes/adjuntos.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 
+// Railway y otros proxies: respeta X-Forwarded-For para el rate limit del login.
+app.set('trust proxy', 1);
+
 app.use(cors({ origin: process.env.CORS_ORIGIN?.split(',') ?? true }));
-app.use(express.json({ limit: '1mb' }));
+// Las evidencias viajan en base64 (imágenes ya comprimidas en el navegador).
+app.use(express.json({ limit: '15mb' }));
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -29,16 +34,17 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-app.use('/api/auth', authRoutes);                 // público
-app.use('/api/servicios', auth, serviciosRoutes); // protegido
-app.use('/api/sync', auth, syncRoutes);           // protegido
-app.use('/api/clientes', auth, clientesRoutes);   // protegido
+app.use('/api/auth', authRoutes);                    // público
+app.use('/api/adjuntos', adjuntosRoutes);            // público, URL firmada
+app.use('/api/servicios', auth, serviciosRoutes);    // protegido
+app.use('/api/sync', auth, syncRoutes);              // protegido
+app.use('/api/clientes', auth, clientesRoutes);      // protegido
 
 // Servir frontend build en producción (monolito)
 if (process.env.NODE_ENV === 'production') {
   const frontendPath = path.join(__dirname, '../../frontend/dist');
   app.use(express.static(frontendPath));
-  
+
   // Catch-all: devuelve index.html para rutas del frontend (React Router)
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();

@@ -1,4 +1,5 @@
-// Crea la base de datos (si no existe) y carga sql/schema.sql (si las tablas no existen).
+// Crea la base de datos (si no existe), carga sql/schema.sql en instalaciones
+// nuevas y aplica sql/migrations.sql SIEMPRE (migraciones idempotentes).
 import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,6 +8,7 @@ import pg from 'pg';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const schemaPath = path.join(__dirname, '..', 'sql', 'schema.sql');
+const migrationsPath = path.join(__dirname, '..', 'sql', 'migrations.sql');
 
 if (!process.env.DATABASE_URL) {
   console.error('Falta DATABASE_URL. Crea el archivo .env (copia .env.example) y complétalo.');
@@ -48,13 +50,18 @@ async function main() {
 
   const db = new pg.Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
+
   const tablas = await db.query("SELECT to_regclass('public.tecnicos') AS t");
-  if (tablas.rows[0].t) {
-    console.log('Las tablas ya existen. No se hizo ningún cambio.');
-  } else {
+  if (!tablas.rows[0].t) {
     await db.query(fs.readFileSync(schemaPath, 'utf8'));
     console.log('Tablas creadas correctamente.');
   }
+
+  if (fs.existsSync(migrationsPath)) {
+    await db.query(fs.readFileSync(migrationsPath, 'utf8'));
+    console.log('Migraciones aplicadas.');
+  }
+
   const lista = await db.query(
     "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name"
   );

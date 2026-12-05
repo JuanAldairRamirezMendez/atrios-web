@@ -6,6 +6,7 @@
     "build": "cd backend && npm install && npm run build",
     "start": "cd backend && npm run start",
     "db:init": "cd backend && node scripts/init-db.js",
-    "db:seed": "cd backend && node scripts/seed.js"
+    "db:seed": "cd backend && node scripts/seed.js",
+    "test": "cd backend && npm test"
   }
 }

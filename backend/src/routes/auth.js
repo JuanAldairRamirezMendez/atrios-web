@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { pool } from '../db.js';
+import { espoHabilitado, buscarUsuarioPorEmail } from '../lib/espo.js';
 
 const router = Router();
 
@@ -11,12 +12,32 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
-router.post('/login', async (req, res, next) => {
+// Límite simple en memoria: 10 intentos por IP cada minuto.
+// En un despliegue con varias instancias conviene moverlo a un almacén compartido.
+const intentos = new Map();
+function limitarLogin(req, res, next) {
+  const ip = req.ip || req.socket?.remoteAddress || 'desconocida';
+  const ahora = Date.now();
+  const reg = intentos.get(ip);
+
+  if (!reg || ahora > reg.reset) {
+    intentos.set(ip, { count: 1, reset: ahora + 60000 });
+    return next();
+  }
+
+  reg.count += 1;
+  if (reg.count > 10) {
+    return res.status(429).json({ error: 'Demasiados intentos. Espera un minuto e inténtalo de nuevo.' });
+  }
+  next();
+}
+
+router.post('/login', limitarLogin, async (req, res, next) => {
   try {
     const { email, password } = loginSchema.parse(req.body);
 
     const { rows } = await pool.query(
-      'SELECT id, nombre, email, password_hash FROM tecnicos WHERE email = $1',
+      'SELECT id, nombre, email, password_hash, espo_user_id FROM tecnicos WHERE email = $1',
       [email.toLowerCase()]
     );
     const tecnico = rows[0];
@@ -28,11 +49,37 @@ router.post('/login', async (req, res, next) => {
       return res.status(401).json({ error: 'Credenciales incorrectas' });
     }
 
+    // Mapeo app <-> EspoCRM (por email). Si falla, el login sigue funcionando
+    // y el error se informa al consultar órdenes.
+    let espoUserId = tecnico.espo_user_id ?? null;
+    if (espoHabilitado() && !espoUserId) {
+      try {
+        const usuario = await buscarUsuarioPorEmail(tecnico.email);
+        if (usuario) {
+          espoUserId = usuario.id;
+          await pool.query('UPDATE tecnicos SET espo_user_id = $1 WHERE id = $2', [
+            usuario.id,
+            tecnico.id,
+          ]);
+        }
+      } catch (err) {
+        console.warn('No se pudo mapear el usuario de EspoCRM:', err.message);
+      }
+    }
+
     const token = jwt.sign({ sub: String(tecnico.id) }, process.env.JWT_SECRET, {
       expiresIn: process.env.JWT_EXPIRES_IN || '12h',
     });
 
-    res.json({ token, tecnico: { id: tecnico.id, nombre: tecnico.nombre, email: tecnico.email } });
+    res.json({
+      token,
+      tecnico: {
+        id: tecnico.id,
+        nombre: tecnico.nombre,
+        email: tecnico.email,
+        espoUserId,
+      },
+    });
   } catch (err) {
     next(err);
   }

@@ -29,8 +29,9 @@ export default function Asignaciones() {
       const { data } = await api.get('/servicios', { params: { desde, hasta } });
       await guardarAgenda(desde, hasta, data.servicios);
       setAviso('');
-    } catch {
-      setAviso('Sin conexión con el servidor. Mostrando la agenda guardada en tu dispositivo.');
+    } catch (err) {
+      const delServidor = err?.response?.data?.error;
+      setAviso(delServidor || 'Sin conexión con el servidor. Mostrando la agenda guardada en tu dispositivo.');
     }
   }, [desde, hasta]);
 
@@ -53,14 +54,14 @@ export default function Asignaciones() {
   if (semana === undefined) return <p className="nota-carga">Cargando…</p>;
 
   const deHoy = semana.filter((s) => s.fecha === hoy);
-  const completados = semana.filter((s) => s.estado === 'finalizado');
+  const completados = semana.filter((s) => s.estado === 'Completed');
   const cuentas = { Hoy: deHoy.length, 'Esta semana': semana.length, Completados: completados.length };
   const visibles = tab === 'Hoy' ? deHoy : tab === 'Esta semana' ? semana : completados;
 
   const ahora = new Date();
-  const activos = deHoy.filter((s) => s.estado !== 'finalizado');
+  const activos = deHoy.filter((s) => s.estado !== 'Completed' && s.estado !== 'Canceled');
   const proximo =
-    activos.find((s) => s.estado === 'en_proceso') ??
+    activos.find((s) => s.estado === 'InProgress') ??
     activos.find((s) => new Date(s.fecha_programada) >= ahora) ??
     activos[0];
 
@@ -117,8 +118,8 @@ export default function Asignaciones() {
                   {s.direccion}
                 </p>
               </div>
-              <Button tone={s.estado === 'en_proceso' ? 'primary' : 'secondary'} onClick={() => navigate(`/servicio/${s.id}`)}>
-                {s.estado === 'en_proceso' ? 'Continuar servicio' : 'Ver detalle'}
+              <Button tone={s.estado === 'InProgress' ? 'primary' : 'secondary'} onClick={() => navigate(`/servicio/${s.id}`)}>
+                {s.estado === 'InProgress' ? 'Continuar servicio' : 'Ver detalle'}
                 <Icon name="chevron" size={16} />
               </Button>
             </article>
@@ -132,10 +133,10 @@ export default function Asignaciones() {
               <b>{deHoy.length}</b>Asignados
             </span>
             <span>
-              <b>{deHoy.filter((s) => s.estado === 'en_proceso').length}</b>En proceso
+              <b>{deHoy.filter((s) => s.estado === 'InProgress').length}</b>En proceso
             </span>
             <span>
-              <b>{deHoy.filter((s) => s.estado === 'finalizado').length}</b>Completados
+              <b>{deHoy.filter((s) => s.estado === 'Completed').length}</b>Completados
             </span>
           </div>
           <hr />

@@ -1,19 +1,22 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool, withTx } from '../db.js';
 import { HttpError } from '../lib/errors.js';
-import { cambioEstadoSchema, registroSchema, evidenciaSchema, firmaSchema } from '../lib/schemas.js';
-import { cambiarEstado, guardarRegistro, guardarEvidencia, prepararSubidaEvidencia } from '../lib/acciones.js';
-import { conUrlsFirmadas } from '../lib/storage.js';
+import { idSchema, estadoSchema, registroSchema, evidenciaSchema } from '../lib/schemas.js';
+import {
+  listarOrdenes,
+  obtenerOrden,
+  cambiarEstado,
+  guardarRegistro,
+  guardarEvidencia,
+} from '../lib/ordenes.js';
 
 const router = Router();
 const TZ = process.env.APP_TIMEZONE || 'America/Lima';
 
-const idParam = z.coerce.number().int().positive();
 const fechaQuery = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Usa el formato YYYY-MM-DD');
 
-// GET /api/servicios?fecha=YYYY-MM-DD            -> servicios de un día
-// GET /api/servicios?desde=YYYY-MM-DD&hasta=...  -> servicios de un rango (máx. 31 días)
+// GET /api/servicios?fecha=YYYY-MM-DD            -> órdenes de un día
+// GET /api/servicios?desde=YYYY-MM-DD&hasta=...  -> órdenes de un rango (máx. 31 días)
 router.get('/', async (req, res, next) => {
   try {
     const hoy = new Date().toLocaleDateString('en-CA', { timeZone: TZ }); // YYYY-MM-DD
@@ -32,50 +35,18 @@ router.get('/', async (req, res, next) => {
     if (!(dias >= 0)) throw new HttpError(400, '"hasta" no puede ser anterior a "desde"');
     if (dias > 31) throw new HttpError(400, 'El rango máximo es de 31 días');
 
-    const { rows } = await pool.query(
-      `SELECT s.id, s.descripcion, s.direccion, s.latitud, s.longitud,
-              s.fecha_programada, s.estado, s.updated_at,
-              c.id AS cliente_id, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
-         FROM servicios s
-         JOIN clientes c ON c.id = s.cliente_id
-        WHERE s.tecnico_id = $1
-          AND s.fecha_programada >= ($2::date)::timestamp AT TIME ZONE $4::text
-          AND s.fecha_programada <  (($3::date) + 1)::timestamp AT TIME ZONE $4::text
-        ORDER BY s.fecha_programada`,
-      [req.tecnicoId, desde, hasta, TZ]
-    );
-
-    res.json({ desde, hasta, fecha: desde, servicios: rows });
+    const servicios = await listarOrdenes(req.tecnicoId, { desde, hasta });
+    res.json({ desde, hasta, fecha: desde, servicios });
   } catch (err) {
     next(err);
   }
 });
 
-// GET /api/servicios/:id  -> detalle con registros de atención y evidencias
+// GET /api/servicios/:id -> detalle con notas (registros) y evidencias
 router.get('/:id', async (req, res, next) => {
   try {
-    const id = idParam.parse(req.params.id);
-
-    const { rows } = await pool.query(
-      `SELECT s.*, c.nombre AS cliente_nombre, c.telefono AS cliente_telefono
-         FROM servicios s JOIN clientes c ON c.id = s.cliente_id
-        WHERE s.id = $1 AND s.tecnico_id = $2`,
-      [id, req.tecnicoId]
-    );
-    if (!rows[0]) throw new HttpError(404, 'Servicio no encontrado');
-
-    const [registros, evidencias] = await Promise.all([
-      pool.query(
-        'SELECT id, detalle, creado_en FROM registros_atencion WHERE servicio_id = $1 ORDER BY creado_en',
-        [id]
-      ),
-      pool.query(
-        'SELECT id, url, storage_path, subido_en FROM evidencias WHERE servicio_id = $1 ORDER BY subido_en',
-        [id]
-      ),
-    ]);
-
-    res.json({ ...rows[0], registros: registros.rows, evidencias: await conUrlsFirmadas(evidencias.rows) });
+    const id = idSchema.parse(req.params.id);
+    res.json(await obtenerOrden(req.tecnicoId, id));
   } catch (err) {
     next(err);
   }
@@ -84,10 +55,9 @@ router.get('/:id', async (req, res, next) => {
 // PATCH /api/servicios/:id/estado
 router.patch('/:id/estado', async (req, res, next) => {
   try {
-    const id = idParam.parse(req.params.id);
-    const body = cambioEstadoSchema.parse(req.body);
-    const result = await withTx((client) => cambiarEstado(client, req.tecnicoId, id, body));
-    res.json(result);
+    const id = idSchema.parse(req.params.id);
+    const body = estadoSchema.parse(req.body);
+    res.json(await cambiarEstado(req.tecnicoId, id, body));
   } catch (err) {
     next(err);
   }
@@ -96,32 +66,23 @@ router.patch('/:id/estado', async (req, res, next) => {
 // POST /api/servicios/:id/registros
 router.post('/:id/registros', async (req, res, next) => {
   try {
-    const id = idParam.parse(req.params.id);
+    const id = idSchema.parse(req.params.id);
     const body = registroSchema.parse(req.body);
-    const result = await withTx((client) => guardarRegistro(client, req.tecnicoId, id, body));
+    const result = await guardarRegistro(req.tecnicoId, id, body);
     res.status(result.duplicado ? 200 : 201).json(result);
   } catch (err) {
     next(err);
   }
 });
 
-// POST /api/servicios/:id/evidencias/firma  (HU-04: permiso temporal para subir una foto)
-router.post('/:id/evidencias/firma', async (req, res, next) => {
-  try {
-    const id = idParam.parse(req.params.id);
-    const { client_uuid } = firmaSchema.parse(req.body);
-    res.json(await prepararSubidaEvidencia(pool, req.tecnicoId, id, client_uuid));
-  } catch (err) {
-    next(err);
-  }
-});
-
-// POST /api/servicios/:id/evidencias  (HU-04: metadatos + historial CRM en una transacción)
+// POST /api/servicios/:id/evidencias
+// Recibe la imagen en base64 y el backend la guarda en EspoCRM (Attachment)
+// o en Supabase Storage si EspoCRM no está configurado.
 router.post('/:id/evidencias', async (req, res, next) => {
   try {
-    const id = idParam.parse(req.params.id);
+    const id = idSchema.parse(req.params.id);
     const body = evidenciaSchema.parse(req.body);
-    const result = await withTx((client) => guardarEvidencia(client, req.tecnicoId, id, body));
+    const result = await guardarEvidencia(req.tecnicoId, id, body);
     res.status(result.duplicado ? 200 : 201).json(result);
   } catch (err) {
     next(err);

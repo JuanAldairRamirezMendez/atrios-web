@@ -1,6 +1,6 @@
 import { db } from './db';
 import api from './api';
-import { subirFoto } from './storage';
+import { blobABase64 } from './imagen';
 import { uuid, fechaLocal } from './util';
 
 let enCurso = null;
@@ -23,7 +23,7 @@ export async function cambiarEstadoLocal(servicio, estado) {
       tipo: 'cambio_estado',
       creado: Date.now(),
       error: null,
-      payload: { servicioId: servicio.id, estado, ts },
+      payload: { servicioId: String(servicio.id), estado, ts },
     });
   });
   sincronizar().catch(() => {});
@@ -36,27 +36,31 @@ export async function encolarRegistro(servicioId, detalle) {
     tipo: 'registro',
     creado: Date.now(),
     error: null,
-    payload: { servicioId, client_uuid, detalle, creado_en: new Date().toISOString() },
+    payload: {
+      servicioId: String(servicioId),
+      client_uuid,
+      detalle,
+      creado_en: new Date().toISOString(),
+    },
   });
   sincronizar().catch(() => {});
 }
 
 /** Guarda la foto (Blob) y la acción en la cola. La subida la hace sincronizar(). */
-export async function encolarEvidencia(servicio, blob, id) {
-  const storage_path = `evidencias/${servicio.cliente_id}/${servicio.id}/${id}.jpg`;
+export async function encolarEvidencia(servicio, blob, id, { filename, nota } = {}) {
   await db.transaction('rw', db.fotos, db.cola, async () => {
-    await db.fotos.add({ id, servicioId: servicio.id, blob });
+    await db.fotos.add({ id, servicioId: String(servicio.id), blob });
     await db.cola.add({
       id,
       tipo: 'evidencia',
       creado: Date.now(),
       error: null,
       payload: {
-        servicioId: servicio.id,
+        servicioId: String(servicio.id),
         client_uuid: id,
-        storage_path,
-        mime_type: 'image/jpeg',
-        tamano_bytes: blob.size,
+        filename: filename || `evidencia-${id}.jpg`,
+        mime_type: blob.type || 'image/jpeg',
+        ...(nota ? { nota } : {}),
       },
     });
   });
@@ -68,23 +72,27 @@ export async function encolarEvidencia(servicio, blob, id) {
 export async function guardarAgenda(desde, hasta, filas) {
   const pendientes = new Map();
   const cola = await db.cola.where('tipo').equals('cambio_estado').sortBy('creado');
-  for (const it of cola) pendientes.set(Number(it.payload.servicioId), it.payload);
+  for (const it of cola) pendientes.set(String(it.payload.servicioId), it.payload);
 
-  const rows = filas.map((s) => {
-    const id = Number(s.id); // PostgreSQL devuelve BIGINT como texto: se normaliza a número
-    const p = pendientes.get(id);
-    return {
-      ...s,
-      id,
-      cliente_id: Number(s.cliente_id),
-      fecha: fechaLocal(s.fecha_programada),
-      ...(p ? { estado: p.estado, updated_at: p.ts } : {}),
-    };
-  });
+  const rows = filas
+    .map((s) => {
+      const id = String(s.id);
+      const p = pendientes.get(id);
+      return {
+        ...s,
+        id,
+        cliente_id: s.cliente_id != null ? String(s.cliente_id) : null,
+        fecha: s.fecha_programada ? fechaLocal(s.fecha_programada) : null,
+        ...(p ? { estado: p.estado, updated_at: p.ts } : {}),
+      };
+    })
+    .filter((s) => s.fecha);
+
+  const dentro = rows.filter((s) => s.fecha >= desde && s.fecha <= hasta);
 
   await db.transaction('rw', db.servicios, async () => {
     await db.servicios.where('fecha').between(desde, hasta, true, true).delete();
-    await db.servicios.bulkPut(rows);
+    await db.servicios.bulkPut(dentro);
   });
 }
 
@@ -92,7 +100,9 @@ export async function guardarAgenda(desde, hasta, filas) {
 
 /**
  * Envía la cola al backend. Nunca corre dos veces a la vez.
- * Para las fotos: primero las sube a Supabase y luego manda los metadatos a /api/sync.
+ * - Estado y notas: se agrupan en POST /api/sync.
+ * - Evidencias: se envían una por una a POST /api/servicios/:id/evidencias
+ *   (el backend las guarda en EspoCRM Attachment o en Supabase en modo demo).
  */
 export async function sincronizar(opts = {}) {
   while (enCurso) await enCurso.catch(() => {});
@@ -109,52 +119,77 @@ async function ejecutar({ onProgress } = {}) {
     if (items.length === 0) return { enviado: true, cantidad: 0 };
 
     const listos = [];
+
     for (const it of items) {
-      if (it.tipo === 'evidencia' && !it.subida) {
-        const foto = await db.fotos.get(it.id);
-        if (!foto) {
-          await db.cola.delete(it.id); // la foto ya no existe: se descarta la acción
-          continue;
-        }
-        try {
-          await subirFoto(foto.blob, it.payload.servicioId, it.id, (p) => onProgress?.(it.id, p));
-          await db.cola.update(it.id, { subida: true, error: null });
-        } catch (e) {
-          // Si una subida anterior sí llegó a Supabase pero no se alcanzó a registrar, ya no hay que subirla otra vez
-          if (/already exists|ya existe/i.test(textoError(e))) {
-            await db.cola.update(it.id, { subida: true, error: null });
-          } else {
-            await db.cola.update(it.id, { error: textoError(e) });
-            continue; // queda en la cola para reintentar
+      if (it.tipo !== 'evidencia') {
+        listos.push(it);
+        continue;
+      }
+
+      const foto = await db.fotos.get(it.id);
+      if (!foto) {
+        await db.cola.delete(it.id); // la foto ya no existe: se descarta la acción
+        continue;
+      }
+
+      onProgress?.(it.id, 0);
+      try {
+        const data_base64 = await blobABase64(foto.blob);
+        await api.post(
+          `/servicios/${it.payload.servicioId}/evidencias`,
+          {
+            client_uuid: it.payload.client_uuid,
+            filename: it.payload.filename,
+            mime_type: it.payload.mime_type,
+            nota: it.payload.nota,
+            data_base64,
+          },
+          {
+            timeout: 60000, // las fotos pueden tardar más que una petición normal
+            onUploadProgress: (evt) => {
+              if (evt.total) onProgress?.(it.id, Math.round((evt.loaded / evt.total) * 100));
+            },
           }
+        );
+        onProgress?.(it.id, 100);
+        await db.cola.delete(it.id);
+        await db.fotos.delete(it.id);
+      } catch (e) {
+        const status = e?.response?.status;
+        // 4xx (salvo timeout/rate limit) no se arregla reintentando.
+        const permanente = status && status >= 400 && status < 500 && status !== 408 && status !== 429;
+        if (permanente) {
+          await db.cola.delete(it.id);
+          await db.fotos.delete(it.id);
+          console.warn('Evidencia descartada por el servidor:', e.response?.data?.error || e.message);
+        } else {
+          await db.cola.update(it.id, { error: textoError(e) });
         }
       }
-      listos.push(it);
     }
 
-    if (listos.length === 0) return { enviado: false, motivo: 'sin_listos' };
+    if (listos.length > 0) {
+      let resultados;
+      try {
+        const acciones = listos.map(({ id, tipo, payload }) => ({ id, tipo, payload }));
+        const { data } = await api.post('/sync', { acciones });
+        resultados = data.resultados;
+      } catch {
+        return { enviado: false, motivo: 'sin_servidor' }; // todo se queda en la cola
+      }
 
-    let resultados;
-    try {
-      const acciones = listos.map(({ id, tipo, payload }) => ({ id, tipo, payload }));
-      const { data } = await api.post('/sync', { acciones });
-      resultados = data.resultados;
-    } catch {
-      return { enviado: false, motivo: 'sin_servidor' }; // todo se queda en la cola
-    }
-
-    for (const r of resultados) {
-      if (r.ok || r.reintentable === false) {
-        await db.cola.delete(r.id);
-        await db.fotos.delete(r.id);
-        if (!r.ok) console.warn('Acción descartada por el servidor:', r);
-      } else {
-        await db.cola.update(r.id, { error: r.error });
+      for (const r of resultados) {
+        if (r.ok || r.reintentable === false) {
+          await db.cola.delete(r.id);
+          if (!r.ok) console.warn('Acción descartada por el servidor:', r);
+        } else {
+          await db.cola.update(r.id, { error: r.error });
+        }
       }
     }
 
     window.dispatchEvent(new Event('sync-done'));
-    return { enviado: true, cantidad: resultados.length };
+    return { enviado: true, cantidad: items.length };
   } catch (e) {
     console.error('Error al sincronizar:', e);
     return { enviado: false, motivo: 'error' };

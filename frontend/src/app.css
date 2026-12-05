@@ -46,6 +46,46 @@ body { min-width: 0; }
 .button { min-height: 44px; font-size: 14px; }
 .badge { padding: 5px 10px; font-size: 11px; }
 .badge--finalizado { color: #158047; background: #e9f8ef; }
+.badge--cancelado { color: #b42318; background: #fdecea; }
+
+/* ---------- Datos de la orden (EspoCRM) ---------- */
+.order-facts {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin: 0;
+}
+.order-facts dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #6b7280;
+}
+.order-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  word-break: break-word;
+}
+.order-desc {
+  margin-top: 14px;
+  color: #4b5563;
+  white-space: pre-wrap;
+}
+
+/* ---------- Observación por foto ---------- */
+.nueva-foto {
+  display: grid;
+  gap: 6px;
+}
+.foto-nota {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid #d7dce5;
+  border-radius: 8px;
+  font-size: 12px;
+  font-family: inherit;
+}
 .tabs button { min-height: 48px; font-size: 13px; }
 .tabs button span { font-size: 11px; }
 .assignment__time strong { font-size: 18px; }

@@ -1,10 +1,13 @@
 import { z } from 'zod';
+import { ESTADOS } from './estados.js';
 
-export const ESTADOS = ['pendiente', 'en_proceso', 'finalizado'];
+// Los IDs de EspoCRM son cadenas; los de la BD local son numéricos.
+// Se aceptan ambos como string para que la API sea uniforme.
+export const idSchema = z.string().min(1).max(64);
 
-export const cambioEstadoSchema = z.object({
+export const estadoSchema = z.object({
   estado: z.enum(ESTADOS),
-  // Hora real en el dispositivo (ISO 8601). Si no viene, se usa la del servidor.
+  // Marca de tiempo del cliente (útil con acciones offline).
   ts: z.string().datetime({ offset: true }).optional(),
 });
 
@@ -16,17 +19,17 @@ export const registroSchema = z.object({
 
 export const evidenciaSchema = z.object({
   client_uuid: z.string().uuid(),
-  storage_path: z.string().min(1).max(500),
-  mime_type: z.string().max(50).default('image/jpeg'),
-  tamano_bytes: z.number().int().positive().max(20 * 1024 * 1024).optional(),
+  filename: z.string().max(200).optional(),
+  mime_type: z.string().max(100).default('image/jpeg'),
+  // Observación opcional que acompaña a la foto.
+  nota: z.string().trim().max(1000).optional(),
+  // Contenido del archivo en base64 (con o sin prefijo data:...;base64,).
+  data_base64: z.string().min(1),
 });
 
-// Pide permiso para subir una foto
-export const firmaSchema = z.object({ client_uuid: z.string().uuid() });
-
-const servicioId = z.coerce.number().int().positive();
-
-// Acciones de la cola offline (POST /api/sync)
+// Acciones de la cola offline (POST /api/sync).
+// Las evidencias se envían aparte (POST /servicios/:id/evidencias) para no
+// cargar fotos en el mismo cuerpo que el resto de acciones.
 export const syncSchema = z.object({
   acciones: z
     .array(
@@ -34,17 +37,12 @@ export const syncSchema = z.object({
         z.object({
           id: z.string(),
           tipo: z.literal('cambio_estado'),
-          payload: cambioEstadoSchema.extend({ servicioId }),
+          payload: estadoSchema.extend({ servicioId: idSchema }),
         }),
         z.object({
           id: z.string(),
           tipo: z.literal('registro'),
-          payload: registroSchema.extend({ servicioId }),
-        }),
-        z.object({
-          id: z.string(),
-          tipo: z.literal('evidencia'),
-          payload: evidenciaSchema.extend({ servicioId }),
+          payload: registroSchema.extend({ servicioId: idSchema }),
         }),
       ])
     )

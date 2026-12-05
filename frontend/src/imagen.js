@@ -25,6 +25,20 @@ export async function comprimirImagen(file, max = 1600, calidad = 0.8) {
   });
 }
 
+/** Convierte un Blob a base64 (sin el prefijo data:...;base64,). */
+export function blobABase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const texto = String(reader.result || '');
+      const i = texto.indexOf('base64,');
+      resolve(i >= 0 ? texto.slice(i + 7) : texto);
+    };
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function cargar(file) {
   if ('createImageBitmap' in window) {
     try {
