@@ -5,14 +5,7 @@
   "scripts": {
     "build": "cd backend && npm install && npm run build",
     "start": "cd backend && npm run start",
-    "dev": "concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\"",
-    "db:schema": "cd backend && npm run db:schema",
-    "db:seed": "cd backend && npm run db:seed"
-  },
-  "devDependencies": {
-    "concurrently": "^8.2.2"
-  },
-  "engines": {
-    "node": ">=20.0.0"
+    "db:init": "cd backend && node scripts/init-db.js",
+    "db:seed": "cd backend && node scripts/seed.js"
   }
 }
