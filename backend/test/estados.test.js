@@ -39,7 +39,8 @@ test('mapWorkOrder produce el DTO que consume el frontend', () => {
     name: 'Instalación de cámara',
     description: 'Instalar 2 cámaras',
     status: 'InProgress',
-    dateStart: '2026-12-05T14:00:00.000Z',
+    // Campo real de la entidad WorkOrder personalizada de ATRIOS.
+    scheduledDate: '2026-12-05 14:00:00',
     assignedUserId: 'u1',
     assignedUser: { name: 'Carlos' },
     account: { id: 'a1', name: 'Cliente SAC', phoneNumber: '999' },
@@ -55,4 +56,8 @@ test('mapWorkOrder produce el DTO que consume el frontend', () => {
   assert.equal(dto.oportunidad, 'Venta anual');
   assert.equal(dto.tecnico_nombre, 'Carlos');
   assert.equal(dto.cliente_telefono, '999');
+  // Espo devuelve datetime UTC sin Z; el backend lo normaliza antes del frontend.
+  assert.equal(dto.fecha_programada, '2026-12-05T14:00:00.000Z');
+  assert.equal(dto.fecha_local, '2026-12-05');
+  assert.equal(dto.sin_fecha, false);
 });

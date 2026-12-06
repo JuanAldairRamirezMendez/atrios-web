@@ -5,33 +5,47 @@ import api from '../api';
 import { db } from '../db';
 import { getTecnico } from '../auth';
 import { guardarAgenda, sincronizar } from '../sync';
-import { codigoServicio, diaCorto, hora, hoyLocal, semanaActual } from '../util';
+import { codigoServicio, diaCorto, fechaCortaDia, hora, hoyLocal, semanaDe } from '../util';
 import Icon from '../components/Icon';
 import { Badge, Button, PageHeading } from '../components/ui';
 
-const TABS = ['Hoy', 'Esta semana', 'Completados'];
+const TABS = ['Hoy', 'Esta semana', 'Sin programar', 'Completados'];
 
 export default function Asignaciones() {
   const navigate = useNavigate();
   const tecnico = getTecnico();
   const hoy = hoyLocal();
-  const { desde, hasta } = useMemo(() => semanaActual(), []);
+  const [offset, setOffset] = useState(0);
+  const { desde, hasta } = useMemo(() => semanaDe(hoy, offset), [hoy, offset]);
   const [tab, setTab] = useState('Hoy');
   const [aviso, setAviso] = useState('');
 
-  const semana = useLiveQuery(
-    () => db.servicios.where('fecha').between(desde, hasta, true, true).sortBy('fecha_programada'),
+  const datos = useLiveQuery(
+    async () => {
+      const semana = await db.servicios
+        .where('fecha')
+        .between(desde, hasta, true, true)
+        .sortBy('fecha_programada');
+      // Las órdenes sin fecha no están en el índice `fecha`; se leen aparte.
+      const sinFecha = await db.servicios.filter((s) => !s.fecha).toArray();
+      return { semana, sinFecha };
+    },
     [desde, hasta]
   );
 
   const cargar = useCallback(async () => {
     try {
-      const { data } = await api.get('/servicios', { params: { desde, hasta } });
+      const { data } = await api.get('/servicios', {
+        params: { desde, hasta, incluirSinFecha: 1 },
+      });
       await guardarAgenda(desde, hasta, data.servicios);
       setAviso('');
     } catch (err) {
       const delServidor = err?.response?.data?.error;
-      setAviso(delServidor || 'Sin conexión con el servidor. Mostrando la agenda guardada en tu dispositivo.');
+      setAviso(
+        delServidor ||
+          'Sin conexión con el servidor. Mostrando la agenda guardada en tu dispositivo.'
+      );
     }
   }, [desde, hasta]);
 
@@ -51,12 +65,25 @@ export default function Asignaciones() {
     };
   }, [cargar]);
 
-  if (semana === undefined) return <p className="nota-carga">Cargando…</p>;
+  if (datos === undefined) return <p className="nota-carga">Cargando…</p>;
 
+  const { semana, sinFecha } = datos;
   const deHoy = semana.filter((s) => s.fecha === hoy);
   const completados = semana.filter((s) => s.estado === 'Completed');
-  const cuentas = { Hoy: deHoy.length, 'Esta semana': semana.length, Completados: completados.length };
-  const visibles = tab === 'Hoy' ? deHoy : tab === 'Esta semana' ? semana : completados;
+  const cuentas = {
+    Hoy: deHoy.length,
+    'Esta semana': semana.length,
+    'Sin programar': sinFecha.length,
+    Completados: completados.length,
+  };
+  const visibles =
+    tab === 'Hoy'
+      ? deHoy
+      : tab === 'Esta semana'
+        ? semana
+        : tab === 'Sin programar'
+          ? sinFecha
+          : completados;
 
   const ahora = new Date();
   const activos = deHoy.filter((s) => s.estado !== 'Completed' && s.estado !== 'Canceled');
@@ -68,21 +95,71 @@ export default function Asignaciones() {
   const primerNombre = tecnico?.nombre?.split(' ')[0] ?? '';
   const n = deHoy.length;
 
+  // Al cambiar de semana se muestra la lista completa de esa semana;
+  // la pestaña \"Hoy\" solo tiene sentido en la semana actual.
+  const cambiarSemana = (delta) => {
+    setOffset((o) => o + delta);
+    setTab(delta === 0 ? 'Hoy' : 'Esta semana');
+  };
+
+  const descripcion =
+    offset === 0
+      ? `Hola, ${primerNombre}. ${
+          n === 0
+            ? 'No tienes servicios programados para hoy.'
+            : `Tienes ${n} ${n === 1 ? 'servicio programado' : 'servicios programados'} para hoy.`
+        }`
+      : `Semana del ${fechaCortaDia(desde)} al ${fechaCortaDia(hasta)}. ${
+          semana.length === 0
+            ? 'No tienes servicios programados.'
+            : `${semana.length} ${semana.length === 1 ? 'servicio programado' : 'servicios programados'}.`
+        }`;
+
+  const vacio =
+    tab === 'Hoy'
+      ? 'No tienes servicios programados para hoy.'
+      : tab === 'Sin programar'
+        ? 'No tienes órdenes sin fecha programada.'
+        : tab === 'Completados'
+          ? 'Aún no hay servicios completados esta semana.'
+          : 'No tienes servicios esta semana.';
+
   return (
     <>
       <PageHeading
         eyebrow="Vista de técnico"
         title="Mis asignaciones"
-        description={`Hola, ${primerNombre}. ${
-          n === 0 ? 'No tienes servicios programados para hoy.' : `Tienes ${n} ${n === 1 ? 'servicio programado' : 'servicios programados'} para hoy.`
-        }`}
+        description={descripcion}
       />
 
       {aviso && <p className="aviso warn">{aviso}</p>}
 
+      <div className="week-nav">
+        <Button tone="secondary" onClick={() => cambiarSemana(-1)}>
+          ‹ Anterior
+        </Button>
+        <span className="week-nav__label">
+          {fechaCortaDia(desde)} – {fechaCortaDia(hasta)}
+        </span>
+        <Button tone="secondary" onClick={() => cambiarSemana(1)}>
+          Siguiente ›
+        </Button>
+        {offset !== 0 && (
+          <Button tone="secondary" onClick={() => cambiarSemana(0)}>
+            Hoy
+          </Button>
+        )}
+      </div>
+
       <div className="tabs standalone" role="tablist">
         {TABS.map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
+          <button
+            key={t}
+            role="tab"
+            aria-selected={tab === t}
+            className={tab === t ? 'active' : ''}
+            onClick={() => setTab(t)}
+          >
             {t}
             <span>{cuentas[t]}</span>
           </button>
@@ -91,17 +168,19 @@ export default function Asignaciones() {
 
       <div className="assignment-layout">
         <div className="assignment-list">
-          {visibles.length === 0 && (
-            <p className="card vacio">
-              {tab === 'Hoy' ? 'No tienes servicios programados para hoy.' : tab === 'Completados' ? 'Aún no hay servicios completados esta semana.' : 'No tienes servicios esta semana.'}
-            </p>
-          )}
+          {visibles.length === 0 && <p className="card vacio">{vacio}</p>}
 
           {visibles.map((s) => (
             <article className="card assignment" key={s.id}>
               <div className="assignment__time">
-                <strong>{hora(s.fecha_programada)}</strong>
-                <small>{s.fecha === hoy ? 'hoy' : diaCorto(s.fecha_programada)}</small>
+                <strong>{s.fecha_programada ? hora(s.fecha_programada) : '—'}</strong>
+                <small>
+                  {s.fecha_programada
+                    ? s.fecha === hoy
+                      ? 'hoy'
+                      : diaCorto(s.fecha_programada)
+                    : 'Sin programar'}
+                </small>
               </div>
               <div className="assignment__body">
                 <div>
@@ -118,7 +197,10 @@ export default function Asignaciones() {
                   {s.direccion}
                 </p>
               </div>
-              <Button tone={s.estado === 'InProgress' ? 'primary' : 'secondary'} onClick={() => navigate(`/servicio/${s.id}`)}>
+              <Button
+                tone={s.estado === 'InProgress' ? 'primary' : 'secondary'}
+                onClick={() => navigate(`/servicio/${s.id}`)}
+              >
                 {s.estado === 'InProgress' ? 'Continuar servicio' : 'Ver detalle'}
                 <Icon name="chevron" size={16} />
               </Button>

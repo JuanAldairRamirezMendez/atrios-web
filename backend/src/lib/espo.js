@@ -1,4 +1,5 @@
 import { HttpError } from './errors.js';
+import { normalizarFechaEspo, fechaLima } from './fechas.js';
 
 /**
  * Cliente mínimo de la API REST de EspoCRM.
@@ -95,6 +96,36 @@ function conFiltros(params, filtros) {
   return params;
 }
 
+/**
+ * Campo de fecha de la entidad WorkOrder personalizada.
+ * En ATRIOS el campo real es `scheduledDate`, no `dateStart`.
+ * Se deja configurable para no romper otras instalaciones de EspoCRM.
+ */
+export const campoFechaWorkOrder = () =>
+  process.env.ESPO_WORKORDER_DATE_FIELD || 'scheduledDate';
+
+/** Tipo del campo de fecha: `datetime` (por defecto) o `date`. */
+export const tipoFechaWorkOrder = () =>
+  (process.env.ESPO_WORKORDER_DATE_TYPE || 'datetime').toLowerCase();
+
+/**
+ * Serializa un `where` de EspoCRM (incluidas condiciones anidadas como `or`)
+ * a los parámetros `where[0][type]=...` que entiende la API REST.
+ */
+export function serializarWhere(params, where, clave = 'where') {
+  where.forEach((cond, i) => {
+    const base = `${clave}[${i}]`;
+    params.set(`${base}[type]`, cond.type);
+    if (cond.attribute !== undefined) params.set(`${base}[attribute]`, cond.attribute);
+    if (Array.isArray(cond.value)) {
+      serializarWhere(params, cond.value, `${base}[value]`);
+    } else if (cond.value !== undefined && cond.value !== null) {
+      params.set(`${base}[value]`, String(cond.value));
+    }
+  });
+  return params;
+}
+
 /* ----------------------------- Usuarios ----------------------------- */
 
 export async function buscarUsuarioPorEmail(email) {
@@ -108,20 +139,45 @@ export async function buscarUsuarioPorEmail(email) {
 
 /* --------------------------- WorkOrders ---------------------------- */
 
-export async function listarWorkOrders({ espoUserId, desde, hasta }) {
-  const p = new URLSearchParams();
-  p.set('maxSize', '200');
-  p.set('orderBy', 'dateStart');
-  p.set('order', 'asc');
-  p.set('expand', 'account,contact,assignedUser');
+export async function listarWorkOrders({ espoUserId, desde, hasta, incluirSinFecha = false }) {
+  const campo = campoFechaWorkOrder();
+  const asignada = { type: 'equals', attribute: 'assignedUserId', value: espoUserId };
 
-  const filtros = [['equals', 'assignedUserId', espoUserId]];
-  if (desde) filtros.push(['greaterThanOrEquals', 'dateStart', desde]);
-  if (hasta) filtros.push(['lessThan', 'dateStart', hasta]);
-  conFiltros(p, filtros);
+  const rango = [];
+  if (desde) rango.push({ type: 'greaterThanOrEquals', attribute: campo, value: desde });
+  if (hasta) {
+    rango.push({
+      type: tipoFechaWorkOrder() === 'date' ? 'lessThanOrEquals' : 'lessThan',
+      attribute: campo,
+      value: hasta,
+    });
+  }
 
-  const data = await pedir('GET', `/WorkOrder?${p}`);
-  return data?.list ?? [];
+  const consultar = async (where) => {
+    const p = new URLSearchParams();
+    p.set('maxSize', '200');
+    p.set('orderBy', campo);
+    p.set('order', 'asc');
+    p.set('expand', 'account,contact,assignedUser');
+    serializarWhere(p, where);
+    const data = await pedir('GET', `/WorkOrder?${p}`);
+    return data?.list ?? [];
+  };
+
+  const principal = await consultar([asignada, ...rango]);
+  if (!incluirSinFecha) return principal;
+
+  // Las órdenes sin `scheduledDate` no entran en ningún rango de fechas.
+  // Se piden aparte para que la agenda pueda mostrarlas en "Sin programar".
+  const sinFecha = await consultar([asignada, { type: 'isNull', attribute: campo }]);
+
+  const vistos = new Set();
+  return [...principal, ...sinFecha].filter((w) => {
+    const id = String(w.id);
+    if (vistos.has(id)) return false;
+    vistos.add(id);
+    return true;
+  });
 }
 
 export async function obtenerWorkOrder(id) {
@@ -235,6 +291,14 @@ function direccionDe(w, cuenta) {
 export function mapWorkOrder(w, tecnicoNombre = null) {
   const cuenta = w.account || {};
   const contacto = w.contact || {};
+  const campo = campoFechaWorkOrder();
+  // Si el campo configurado existe (aunque sea null) se respeta su valor.
+  // El fallback solo aplica cuando la respuesta no trae ese atributo.
+  const valorFecha =
+    w[campo] !== undefined
+      ? w[campo]
+      : w.scheduledDate ?? w.dateStart ?? w.dateEnd ?? w.dateDue;
+  const fecha = normalizarFechaEspo(valorFecha);
   return {
     id: String(w.id),
     number: w.number ?? null,
@@ -242,7 +306,9 @@ export function mapWorkOrder(w, tecnicoNombre = null) {
     descripcion_trabajo: w.description ?? null,
     instrucciones: w.description ?? null,
     direccion: direccionDe(w, cuenta),
-    fecha_programada: w.dateStart || w.dateEnd || w.dateDue || null,
+    fecha_programada: fecha,
+    fecha_local: fecha ? fechaLima(fecha) : null,
+    sin_fecha: !fecha,
     estado: w.status || 'Pending',
     prioridad: w.priority ?? null,
     cliente_id: cuenta.id ?? null,

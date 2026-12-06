@@ -25,6 +25,9 @@ router.get('/', async (req, res, next) => {
         fecha: fechaQuery.optional(),
         desde: fechaQuery.optional(),
         hasta: fechaQuery.optional(),
+        // Las órdenes sin fecha no pertenecen a ninguna semana. Se piden
+        // aparte para mostrarlas en la pestaña "Sin programar".
+        incluirSinFecha: z.enum(['0', '1', 'true', 'false']).optional(),
       })
       .parse(req.query);
 
@@ -35,8 +38,9 @@ router.get('/', async (req, res, next) => {
     if (!(dias >= 0)) throw new HttpError(400, '"hasta" no puede ser anterior a "desde"');
     if (dias > 31) throw new HttpError(400, 'El rango máximo es de 31 días');
 
-    const servicios = await listarOrdenes(req.tecnicoId, { desde, hasta });
-    res.json({ desde, hasta, fecha: desde, servicios });
+    const incluirSinFecha = q.incluirSinFecha === '1' || q.incluirSinFecha === 'true';
+    const servicios = await listarOrdenes(req.tecnicoId, { desde, hasta, incluirSinFecha });
+    res.json({ desde, hasta, fecha: desde, incluirSinFecha, servicios });
   } catch (err) {
     next(err);
   }
