@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { pool } from '../db.js';
 import { espoHabilitado, buscarUsuarioPorEmail } from '../lib/espo.js';
+import { modoOauth } from '../lib/sessions.js';
 
 const router = Router();
 
@@ -33,6 +34,11 @@ function limitarLogin(req, res, next) {
 }
 
 router.post('/login', limitarLogin, async (req, res, next) => {
+  // En producción la identidad la valida EspoCRM vía OAuth. El login local
+  // queda solo para desarrollo/modo demo.
+  if (modoOauth()) {
+    return res.status(404).json({ error: 'Usa el inicio de sesión de EspoCRM' });
+  }
   try {
     const { email, password } = loginSchema.parse(req.body);
 

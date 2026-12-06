@@ -1,5 +1,6 @@
 import { HttpError } from './errors.js';
 import { normalizarFechaEspo, fechaLima } from './fechas.js';
+import { tokenEspo } from './contexto.js';
 
 /**
  * Cliente mínimo de la API REST de EspoCRM.
@@ -21,32 +22,45 @@ const apiKey = () => process.env.ESPO_API_KEY || '';
 const authMode = () => (process.env.ESPO_AUTH_MODE || 'apikey').toLowerCase();
 const timeout = () => Number(process.env.ESPO_TIMEOUT_MS || 15000);
 
-/** ¿Está configurada la integración con EspoCRM? */
-export const espoHabilitado = () =>
+const oauthMode = () =>
+  (process.env.AUTH_MODE || 'local').toLowerCase() === 'oauth';
+
+const credencialSistema = () =>
   Boolean(
-    base() &&
-      (authMode() === 'basic'
-        ? process.env.ESPO_USERNAME && process.env.ESPO_PASSWORD
-        : apiKey())
+    authMode() === 'basic'
+      ? process.env.ESPO_USERNAME && process.env.ESPO_PASSWORD
+      : apiKey()
   );
+
+/**
+ * ¿Está configurada la integración con EspoCRM?
+ * En modo OAuth la credencial de sistema no es imprescindible para atender
+ * técnicos: se usa el access token del usuario. La API key se conserva para
+ * tareas de sistema (p. ej. proxy de adjuntos).
+ */
+export const espoHabilitado = () =>
+  Boolean(base() && (credencialSistema() || oauthMode()));
 
 function cabeceras(extra = {}) {
   const h = { Accept: 'application/json', ...extra };
-  if (authMode() === 'basic') {
+  const token = tokenEspo();
+  if (token) {
+    h.Authorization = `Bearer ${token}`;
+  } else if (authMode() === 'basic') {
     h.Authorization = `Basic ${Buffer.from(
       `${process.env.ESPO_USERNAME}:${process.env.ESPO_PASSWORD}`
     ).toString('base64')}`;
-  } else {
+  } else if (apiKey()) {
     h['X-Api-Key'] = apiKey();
   }
   return h;
 }
 
 function asegurarConfig() {
-  if (!espoHabilitado()) {
+  if (!base() || (!tokenEspo() && !credencialSistema())) {
     throw new HttpError(
       503,
-      'EspoCRM no está configurado. Define ESPO_BASE_URL y ESPO_API_KEY en el backend.'
+      'EspoCRM no está configurado. Define ESPO_BASE_URL y una credencial en el backend.'
     );
   }
 }
