@@ -64,3 +64,43 @@ ALTER TABLE crm_historial DROP CONSTRAINT IF EXISTS crm_historial_cliente_id_fke
 ALTER TABLE crm_historial ALTER COLUMN servicio_id TYPE TEXT USING servicio_id::text;
 ALTER TABLE crm_historial ALTER COLUMN cliente_id DROP NOT NULL;
 ALTER TABLE crm_historial ALTER COLUMN referencia_id TYPE TEXT USING referencia_id::text;
+
+-- 4) OAuth: la contraseña local deja de ser obligatoria. La columna se
+--    conserva para permitir rollback al login local.
+ALTER TABLE tecnicos ALTER COLUMN password_hash DROP NOT NULL;
+
+-- 5) Un usuario de EspoCRM no puede mapearse a dos técnicos.
+DO $$
+BEGIN
+  IF to_regclass('public.tecnicos_espo_user_id_key') IS NULL THEN
+    IF EXISTS (
+      SELECT 1 FROM tecnicos
+       WHERE espo_user_id IS NOT NULL
+       GROUP BY espo_user_id
+      HAVING count(*) > 1
+    ) THEN
+      RAISE WARNING 'Hay espo_user_id duplicados en tecnicos; no se creó el índice único.';
+    ELSE
+      EXECUTE 'CREATE UNIQUE INDEX tecnicos_espo_user_id_key
+                 ON tecnicos (espo_user_id) WHERE espo_user_id IS NOT NULL';
+    END IF;
+  END IF;
+END $$;
+
+-- 6) Sesiones propias de ATRIOS: id hasheado, tokens cifrados, expiración.
+CREATE TABLE IF NOT EXISTS sesiones (
+  id                 TEXT PRIMARY KEY,
+  tecnico_id         BIGINT NOT NULL REFERENCES tecnicos(id) ON DELETE CASCADE,
+  espo_user_id       TEXT NOT NULL,
+  access_token_enc   TEXT NOT NULL,
+  refresh_token_enc  TEXT,
+  access_expires_at  TIMESTAMPTZ,
+  refresh_expires_at TIMESTAMPTZ,
+  expires_at         TIMESTAMPTZ NOT NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_seen_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  user_agent         TEXT,
+  ip                 TEXT
+);
+CREATE INDEX IF NOT EXISTS sesiones_tecnico_idx ON sesiones (tecnico_id);
+CREATE INDEX IF NOT EXISTS sesiones_expira_idx ON sesiones (expires_at);

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { cerrarSesion, getTecnico } from '../auth';
+import api from '../api';
+import { cerrarSesion, getTecnico, marcarLogoutPendiente } from '../auth';
 import { iniciarSync } from '../sync';
 import { iniciales } from '../util';
 import Icon from './Icon';
@@ -20,7 +21,16 @@ export default function Layout() {
     window.scrollTo(0, 0);
   }, [pathname]);
 
-  function salir() {
+  async function salir() {
+    let cerrado = false;
+    try {
+      // En OAuth, el backend revoca el token y borra la cookie HttpOnly.
+      await api.post('/auth/logout');
+      cerrado = true;
+    } catch {
+      // Sin conexión: se cierra la sesión local y se reintenta al recargar.
+    }
+    marcarLogoutPendiente(!cerrado);
     cerrarSesion();
     navigate('/login', { replace: true });
   }

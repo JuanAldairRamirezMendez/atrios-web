@@ -10,7 +10,9 @@ import {
   crearAdjunto,
   listarAdjuntos,
   mapWorkOrder,
+  tipoFechaWorkOrder,
 } from './espo.js';
+import { espoDateTime } from './fechas.js';
 import { puedeTransicionar, normalizarEstado, ETIQUETAS } from './estados.js';
 import { resolverEspoUserId } from './tecnicos.js';
 import { subirObjeto, referenciaObjeto, conUrlsFirmadas } from './storage.js';
@@ -37,11 +39,6 @@ function limpiarBase64(valor) {
 function urlAdjunto(id) {
   const { exp, sig } = firmar(id);
   return `/api/adjuntos/${encodeURIComponent(id)}?exp=${exp}&sig=${encodeURIComponent(sig)}`;
-}
-
-/** EspoCRM espera fecha/hora UTC en formato "YYYY-MM-DD HH:mm:ss". */
-function espoDateTime(date) {
-  return date.toISOString().slice(0, 19).replace('T', ' ');
 }
 
 async function obtenerServicioPropio(tecnicoId, servicioId) {
@@ -89,12 +86,24 @@ function mapLocal(row) {
 
 /* ----------------------------- Lectura ----------------------------- */
 
-export async function listarOrdenes(tecnicoId, { desde, hasta }) {
+export async function listarOrdenes(tecnicoId, { desde, hasta, incluirSinFecha = false }) {
   if (modo() === 'espocrm') {
     const espoUserId = await resolverEspoUserId(tecnicoId);
-    const desdeUtc = espoDateTime(new Date(`${desde}T00:00:00${TZ_OFFSET}`));
-    const hastaUtc = espoDateTime(new Date(`${hasta}T23:59:59${TZ_OFFSET}`));
-    const lista = await listarWorkOrders({ espoUserId, desde: desdeUtc, hasta: hastaUtc });
+    // Si el campo es `date` se filtra por día; si es `datetime`, por instante UTC.
+    const porDia = tipoFechaWorkOrder() === 'date';
+    const desdeFiltro = porDia
+      ? desde
+      : espoDateTime(new Date(`${desde}T00:00:00${TZ_OFFSET}`));
+    const hastaFiltro = porDia
+      ? hasta
+      : espoDateTime(new Date(`${hasta}T23:59:59${TZ_OFFSET}`));
+
+    const lista = await listarWorkOrders({
+      espoUserId,
+      desde: desdeFiltro,
+      hasta: hastaFiltro,
+      incluirSinFecha,
+    });
     return lista.map((w) => mapWorkOrder(w));
   }
 

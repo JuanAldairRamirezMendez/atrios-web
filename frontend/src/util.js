@@ -8,40 +8,116 @@ export function uuid() {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-/** Date -> YYYY-MM-DD en la hora del dispositivo. */
-export function ymd(d) {
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${d.getFullYear()}-${mm}-${dd}`;
+/**
+ * Zona horaria de la empresa. Se usa explícitamente en todos los formateos
+ * para que la agenda no dependa de la zona del dispositivo del técnico.
+ */
+export const TZ_LIMA = 'America/Lima';
+
+const fmtYmdLima = new Intl.DateTimeFormat('en-CA', {
+  timeZone: TZ_LIMA,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Date -> YYYY-MM-DD en la hora de Lima. */
+export function ymd(d = new Date()) {
+  const partes = fmtYmdLima.formatToParts(d);
+  const obtener = (tipo) => partes.find((p) => p.type === tipo)?.value;
+  return `${obtener('year')}-${obtener('month')}-${obtener('day')}`;
 }
 
 export const hoyLocal = () => ymd(new Date());
-export const fechaLocal = (iso) => ymd(new Date(iso));
+
+/** ISO -> YYYY-MM-DD en Lima. Devuelve null si la fecha no es válida. */
+export const fechaLocal = (iso) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : ymd(d);
+};
+
+/**
+ * Lunes a domingo de la semana que contiene `fecha`, desplazada `offset`
+ * semanas. Se calcula sobre la fecha calendario (no sobre la hora del
+ * dispositivo) para evitar saltos en los bordes lunes/domingo.
+ */
+export function semanaDe(fecha = new Date(), offset = 0) {
+  const base = typeof fecha === 'string' ? fecha.slice(0, 10) : ymd(fecha);
+  const [anio, mes, dia] = base.split('-').map(Number);
+  const calendario = new Date(Date.UTC(anio, mes - 1, dia, 12));
+  const diaSemana = calendario.getUTCDay(); // 0 = domingo
+  const lunes = new Date(calendario);
+  lunes.setUTCDate(calendario.getUTCDate() - ((diaSemana + 6) % 7) + offset * 7);
+  const domingo = new Date(lunes);
+  domingo.setUTCDate(lunes.getUTCDate() + 6);
+  const fmt = (d) =>
+    `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(
+      d.getUTCDate()
+    ).padStart(2, '0')}`;
+  return { desde: fmt(lunes), hasta: fmt(domingo) };
+}
 
 /** Lunes a domingo de la semana actual. */
 export function semanaActual() {
-  const hoy = new Date();
-  const lunes = new Date(hoy);
-  lunes.setDate(hoy.getDate() - ((hoy.getDay() + 6) % 7));
-  const domingo = new Date(lunes);
-  domingo.setDate(lunes.getDate() + 6);
-  return { desde: ymd(lunes), hasta: ymd(domingo) };
+  return semanaDe(new Date(), 0);
 }
 
+const opcionesHora = { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ_LIMA };
+
 export const hora = (iso) =>
-  new Date(iso).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+  iso ? new Date(iso).toLocaleTimeString('es-PE', opcionesHora) : '';
 
 export const fechaHora = (iso) =>
-  new Date(iso).toLocaleString('es-PE', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  iso
+    ? new Date(iso).toLocaleString('es-PE', {
+        day: '2-digit',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: TZ_LIMA,
+      })
+    : '';
 
 export const fechaCorta = (iso) =>
-  new Date(iso).toLocaleDateString('es-PE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  iso
+    ? new Date(iso).toLocaleDateString('es-PE', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        timeZone: TZ_LIMA,
+      })
+    : '';
+
+/** Formatea un día calendario "YYYY-MM-DD" sin desplazarlo por zona horaria. */
+export const fechaCortaDia = (ymdStr) =>
+  ymdStr
+    ? new Date(`${ymdStr.slice(0, 10)}T12:00:00-05:00`).toLocaleDateString('es-PE', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        timeZone: TZ_LIMA,
+      })
+    : '';
 
 export const fechaLarga = (iso) =>
-  new Date(iso).toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long' });
+  iso
+    ? new Date(iso).toLocaleDateString('es-PE', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        timeZone: TZ_LIMA,
+      })
+    : '';
 
 export const diaCorto = (iso) =>
-  new Date(iso).toLocaleDateString('es-PE', { weekday: 'short', day: 'numeric' });
+  iso
+    ? new Date(iso).toLocaleDateString('es-PE', {
+        weekday: 'short',
+        day: 'numeric',
+        timeZone: TZ_LIMA,
+      })
+    : '';
 
 /** Texto relativo: "hace 5 min", "hace 2 h"... */
 export function hace(iso) {
@@ -91,7 +167,9 @@ export const claseEstado = (estado) =>
 /** Código visible de la orden: número de EspoCRM o derivado del id local. */
 export const codigoServicio = (s) => {
   if (s.number) return `WO-${s.number}`;
-  const anio = s.fecha_programada ? new Date(s.fecha_programada).getFullYear() : new Date().getFullYear();
+  const anio = s.fecha_programada
+    ? Number((fechaLocal(s.fecha_programada) ?? '').slice(0, 4)) || new Date().getFullYear()
+    : new Date().getFullYear();
   return `SER-${anio}-${String(s.id).padStart(4, '0')}`;
 };
 

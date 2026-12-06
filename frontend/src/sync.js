@@ -82,13 +82,16 @@ export async function guardarAgenda(desde, hasta, filas) {
         ...s,
         id,
         cliente_id: s.cliente_id != null ? String(s.cliente_id) : null,
-        fecha: s.fecha_programada ? fechaLocal(s.fecha_programada) : null,
+        // El backend ya calcula `fecha_local` en America/Lima; el fallback
+        // mantiene compatibilidad con respuestas antiguas.
+        fecha: s.fecha_local ?? (s.fecha_programada ? fechaLocal(s.fecha_programada) : null),
         ...(p ? { estado: p.estado, updated_at: p.ts } : {}),
       };
-    })
-    .filter((s) => s.fecha);
+    });
 
-  const dentro = rows.filter((s) => s.fecha >= desde && s.fecha <= hasta);
+  // Las órdenes sin fecha no pertenecen a la semana, pero deben conservarse
+  // para la pestaña "Sin programar".
+  const dentro = rows.filter((s) => !s.fecha || (s.fecha >= desde && s.fecha <= hasta));
 
   await db.transaction('rw', db.servicios, async () => {
     await db.servicios.where('fecha').between(desde, hasta, true, true).delete();
